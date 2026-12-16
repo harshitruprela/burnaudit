@@ -1,31 +1,27 @@
 # Automated Tests
 
-Run all automated tests with:
+Run the full test suite and CI checks locally:
 
 ```bash
 npm test
-```
-
-Individual checks run in CI (`.github/workflows/ci.yml`):
-
-```bash
 npm run lint
 npm run typecheck
-npm test
 npm run build
 ```
 
-## Test Inventory
+## Test Inventory (11 Automated Tests)
 
-### Cost Engine (`src/lib/cost-engine/engine.test.ts`)
-7 tests covering deterministic pricing math, lever ordering, and quality guardrails:
+### 1. Cost Engine (`src/lib/cost-engine/engine.test.ts` — 7 tests)
+- **Baseline monthly cost accuracy:** Verifies exact token multiplication (`requests * tokens / 1M * listPrice`) against OpenAI `GPT-6.2 Astra` rates.
+- **Non-double-counting & conservation invariant:** Proves caching, batch, routing, and Meterline discounts apply sequentially on the remaining spend after model replacement, and asserts `currentMonthlyCost - sum(allLevers) === optimisedWithMeterlineCost`.
+- **Frontier quality lock:** Confirms `"must stay frontier"` prevents downgrades below `frontier`-rated models and sets `routing = 0`.
+- **Unsuitable small-model guardrail:** Verifies tiny edge models (`Ministral 3 3B`, `Llama 4 Scout`) marked `unsuitable` for coding are never recommended even under `"cheapest that works"`.
+- **Prompt caching prefix threshold:** Verifies caching returns `$0` when repeated prefix tokens are below the provider's minimum cacheable token floor.
+- **Provider batch & non-stacking rules:** Confirms DeepSeek yields `$0` batch savings and non-stacking providers (Google Gemini) never increase cost when caching and batch overlap.
+- **Multi-line aggregation & CTA band classification:** Tests multi-line totals and validates `"high"` (`>=$1,000/mo`) vs. `"efficient"` (`<$50/mo`) classification.
 
-1. **Exact baseline spend calculation** — verifies raw monthly spend (`requests * tokens / 1M * listPrice`) against published OpenAI `GPT-6.2 Astra` rates.
-2. **Non-double-counting & conservation law** — proves caching, batch, routing, and Meterline discounts apply sequentially on the remaining spend after model downgrade (never on the replaced flagship price), and that `currentMonthlyCost - sum(all levers) === optimisedWithMeterlineCost`.
-3. **Quality floor enforcement (`must stay frontier`)** — confirms frontier-locked agentic workloads never downgrade below `frontier`-rated models and skip economy routing (`routing === 0`).
-4. **Unsuitable small-model guardrail** — verifies tiny edge models (`Ministral 3 3B`, `Llama 4 Scout`) marked `unsuitable` for code generation are excluded even under `"cheapest that works"`.
-5. **Prompt caching minimum prefix threshold** — ensures caching yields `$0` when repeated prefix tokens fall below the provider's minimum cacheable token floor (e.g., 1,024 tokens).
-6. **Provider-specific batch & non-stacking rules** — verifies DeepSeek produces `$0` batch savings (no published Batch API discount) and non-stacking providers (Google Gemini) never increase cost when batch and caching overlap.
-7. **Multi-line aggregation & savings-band classification** — tests multi-line summation and verifies `"high"` (`>=$1,000/mo`) vs. `"efficient"` (`<$50/mo`) CTA classification.
-
-*(LLM plain-English intake schema validation and fallback tests will be added in `src/lib/intake/schema.test.ts` on Day 2.)*
+### 2. LLM Intake Validation & Guardrails (`src/lib/intake/schema.test.ts` — 4 tests)
+- **Valid structured output & inferred-field tracking:** Confirms valid multi-line Gemini JSON passes `validateIntakePayload` and preserves `inferredFields` badges.
+- **Hallucinated model & out-of-range rejection:** Verifies unknown `modelId` strings, negative volumes, and out-of-bounds shares (`> 1.0`) are rejected so invalid AI output triggers fallback.
+- **Malformed JSON & timeout fallback:** Mocks Gemini returning invalid JSON and `AbortError` timeouts, proving `extractWorkloadWithGemini` returns `{ ok: false, fallbackToManual: true }` cleanly.
+- **Hard daily spend cap enforcement:** Exhausts the `$4.50/day` ledger and asserts subsequent calls short-circuit without invoking `fetch`, falling back to manual mode.
